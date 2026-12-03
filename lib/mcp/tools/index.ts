@@ -26,6 +26,7 @@ import { registerRollbackApp } from "./rollback-app";
 import { registerAdoptApp } from "./adopt-app";
 import { registerRunCronJob } from "./run-cron-job";
 import { registerCronJobTools } from "./cron-jobs";
+import { registerUptimeCheckTools } from "./uptime-checks";
 import { registerNotificationChannelTools } from "./notification-channels";
 import { registerEmailSettingsTools } from "./email-settings";
 import { registerDomainTools } from "./domains";
@@ -75,6 +76,7 @@ export function registerAllTools(
   registerAdoptApp(server, context);
   registerRunCronJob(server, context);
   registerCronJobTools(server, context);
+  registerUptimeCheckTools(server, context);
   registerNotificationChannelTools(server, context);
   registerEmailSettingsTools(server, context);
   registerDomainTools(server, context);

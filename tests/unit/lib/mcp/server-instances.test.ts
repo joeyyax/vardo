@@ -79,7 +79,7 @@ describe("MCP server across instances", () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
     for (const name of ["vardo_instance_status", "vardo_list_tasks", "vardo_update_now", "vardo_get_update_policy", "vardo_set_update_policy"]) expect(names).not.toContain(name);
-    for (const name of ["vardo_list_attention", "vardo_list_backup_jobs", "vardo_list_backups", "vardo_list_deployments", "vardo_list_activity", "vardo_list_alerts", "vardo_security_summary", "vardo_run_backup"]) {
+    for (const name of ["vardo_list_attention", "vardo_list_backup_jobs", "vardo_list_backups", "vardo_list_deployments", "vardo_list_activity", "vardo_list_alerts", "vardo_list_uptime_checks", "vardo_create_uptime_check", "vardo_security_summary", "vardo_run_backup"]) {
       expect(names).toContain(name);
     }
     await client.close();
