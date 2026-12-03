@@ -36,6 +36,7 @@ import { registerListAttention } from "@/lib/mcp/tools/list-attention";
 import { registerListActivity } from "@/lib/mcp/tools/list-activity";
 import { registerSecuritySummary } from "@/lib/mcp/tools/security-summary";
 import { registerListDeployments } from "@/lib/mcp/tools/list-deployments";
+import { registerListAlerts, sinceMs } from "@/lib/mcp/tools/list-alerts";
 import { FeatureDisabledError } from "@/lib/app-services/errors";
 
 const T = new Date("2026-10-13T10:00:00Z");
@@ -43,6 +44,7 @@ const T = new Date("2026-10-13T10:00:00Z");
 const attentionTool = (c = plainContext) => captureTools(registerListAttention, c).get("vardo_list_attention")!;
 const activityTool = (c = plainContext) => captureTools(registerListActivity, c).get("vardo_list_activity")!;
 const securityTool = (c = plainContext) => captureTools(registerSecuritySummary, c).get("vardo_security_summary")!;
+const alertsTool = (c = plainContext) => captureTools(registerListAlerts, c).get("vardo_list_alerts")!;
 const deploymentsTool = (c = plainContext) => captureTools(registerListDeployments, c).get("vardo_list_deployments")!;
 
 beforeEach(() => {
@@ -211,5 +213,33 @@ describe("vardo_list_deployments", () => {
     expect(limits).toEqual([100]);
     expect(h.select).toHaveBeenCalledTimes(1);
     expect(body.count).toBe(1);
+  });
+});
+
+describe("vardo_list_alerts", () => {
+  const row = (over: Record<string, unknown> = {}) => ({ type: "app.anomaly", about: "a1", severity: "critical", title: "Web is writing far more to disk than usual", firedAt: T, resolvedAt: T, organizationId: "org-1", appId: "a1", appName: "Web", ...over });
+
+  it("lists cleared alerts with their app, scoped to the token's orgs", async () => {
+    const limits: number[] = [];
+    h.select.mockReturnValue(selectChain([row(), row({ type: "host.disk", about: "host", appId: null, appName: null, resolvedAt: null })], { limit: limits }));
+    const body = toolBody(await alertsTool()({ openOnly: false, since: "7d", limit: 500 }));
+    expect(h.accessibleOrgIds).toHaveBeenCalledWith(plainContext, "org.view");
+    expect(h.orgFilter).toHaveBeenCalledWith(expect.anything(), ["org-1"]);
+    expect(limits).toEqual([100]);
+    expect(body.alerts[0]).toMatchObject({ type: "app.anomaly", app: { id: "a1", name: "Web" }, open: false, resolvedAt: T.toISOString() });
+    expect(body.alerts[0].about).toBeUndefined();
+    expect(body.alerts[1]).toMatchObject({ app: null, about: "host", open: true });
+  });
+
+  it("refuses an organization the token can't reach", async () => {
+    const res = await alertsTool()({ organizationId: "org-2", openOnly: false, since: "7d", limit: 20 });
+    expect(res.isError).toBe(true);
+    expect(h.select).not.toHaveBeenCalled();
+  });
+
+  it("reads hours and days and caps the window at 90 days", () => {
+    expect(sinceMs("24h")).toBe(24 * 3_600_000);
+    expect(sinceMs("2d")).toBe(2 * 86_400_000);
+    expect(sinceMs("400d")).toBe(90 * 86_400_000);
   });
 });

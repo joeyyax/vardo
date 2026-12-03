@@ -40,6 +40,7 @@ import { registerRunSystemBackup } from "./run-system-backup";
 import { registerDeleteRetiredBackups } from "./delete-retired-backups";
 import { registerListDeployments } from "./list-deployments";
 import { registerListActivity } from "./list-activity";
+import { registerListAlerts } from "./list-alerts";
 import { registerSecuritySummary } from "./security-summary";
 import { registerDoctor } from "./doctor";
 
@@ -88,6 +89,7 @@ export function registerAllTools(
   registerDeleteRetiredBackups(server, context);
   registerListDeployments(server, context);
   registerListActivity(server, context);
+  registerListAlerts(server, context);
   registerSecuritySummary(server, context);
   registerDoctor(server, context);
 }
