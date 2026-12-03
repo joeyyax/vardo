@@ -345,7 +345,8 @@ export async function listMonitors(scope: Scope, now = Date.now(), range?: Uptim
   return rows.map((r) => summarizeRow(r, ctx, now));
 }
 
-async function channelNames(scope: Scope): Promise<string[]> {
+/** Enabled channels that hear about outages: those subscribed to system.service-down or to everything. */
+export async function channelNames(scope: Scope): Promise<string[]> {
   if (scope.kind !== "org") return [];
   const rows = await db.query.notificationChannels.findMany({
     where: and(eq(notificationChannels.organizationId, scope.orgId), eq(notificationChannels.enabled, true)),
@@ -448,6 +449,13 @@ export async function getMonitor(scope: Scope, id: string, now = Date.now(), ran
     outages,
     channels,
   };
+}
+
+/** A monitor's newest raw results, newest first. Null when the monitor isn't in scope. */
+export async function recentResults(scope: Scope, id: string, limit: number): Promise<CheckResult[] | null> {
+  if (!(await ownedRow(scope, id))) return null;
+  const rows = await db.select().from(uptimeResults).where(eq(uptimeResults.monitorId, id)).orderBy(desc(uptimeResults.at)).limit(limit);
+  return rows.map(toResult);
 }
 
 /** Refuses a manual org monitor aimed at a private, loopback, link-local or mesh address. */
