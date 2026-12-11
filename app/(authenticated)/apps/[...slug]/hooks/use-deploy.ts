@@ -48,6 +48,7 @@ export function useDeploy({
   appId: string;
   selectedEnvId: string | undefined;
   serverRunningDeploy: Deployment | null | undefined;
+  /** Fires for deploys started from this page, not ones it attaches to. */
   onDeployStarted?: () => void;
   /** A deploy to open on load, from /deployments/{id}. */
   initialViewingLogId?: string;
@@ -122,7 +123,6 @@ export function useDeploy({
 
   useEffect(() => {
     if (!attachedDeployId) return;
-    onDeployStartedRef.current?.();
 
     // Streams deploy logs over SSE.
     const streamUrl = `/api/v1/organizations/${orgId}/apps/${appId}/deploy/stream?deploymentId=${encodeURIComponent(attachedDeployId)}`;
