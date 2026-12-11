@@ -114,11 +114,26 @@ type EnvEditorProps = {
 
 import { isSecretKey } from "@/lib/env/is-secret-key";
 
+/** Keeps a blank last line to type a new variable into. */
+const trailingBlankLine = EditorState.transactionFilter.of((tr) => {
+  const doc = tr.newDoc;
+  if (!tr.docChanged || doc.length === 0 || doc.sliceString(doc.length - 1) === "\n") return tr;
+  return [tr, { changes: { from: doc.length, insert: "\n" }, sequential: true }];
+});
+
+function withTrailingBlankLine(value: string) {
+  return !value || value.endsWith("\n") ? value : `${value}\n`;
+}
+
+/** Unsaved edits, kept when the editor unmounts. */
+const drafts = new Map<string, string>();
+
 const baseExtensions = [
   envLang,
   envTheme,
   EditorView.lineWrapping,
   EditorState.tabSize.of(2),
+  trailingBlankLine,
 ];
 
 export function EnvEditor(props: EnvEditorProps) {
@@ -128,6 +143,7 @@ export function EnvEditor(props: EnvEditorProps) {
   const orgId = isStandalone ? "" : (props as Exclude<EnvEditorProps, { standalone: true }>).orgId;
   const environment = isStandalone ? undefined : (props as Exclude<EnvEditorProps, { standalone: true }>).environment;
   const environmentId = environment?.id;
+  const draftKey = `${appId}:${environmentId ?? ""}`;
   const [inherited, setInherited] = useState(false);
   const canReveal = useCan()("env.reveal");
 
@@ -207,10 +223,12 @@ export function EnvEditor(props: EnvEditorProps) {
         const res = await fetch(`/api/v1/organizations/${orgId}/apps/${appId}/env-vars?${query}`);
         if (res.ok) {
           const data = await res.json();
-          setContentState(data.content || "");
-          setInitialContent(data.content || "");
+          const saved = withTrailingBlankLine(data.content || "");
+          const draft = drafts.get(draftKey);
+          setContentState(draft ?? saved);
+          setInitialContent(saved);
           setInherited(!!data.inherited);
-          setModified(false);
+          setModified(draft !== undefined && draft !== saved);
         }
       } catch {
         // Start empty
@@ -218,11 +236,12 @@ export function EnvEditor(props: EnvEditorProps) {
       setLoaded(true);
     }
     load();
-  }, [orgId, appId, isStandalone, environmentId, canReveal]);
+  }, [orgId, appId, isStandalone, environmentId, canReveal, draftKey]);
 
   function handleChange(value: string) {
     setContent(value);
     setModified(true);
+    if (!isStandalone) drafts.set(draftKey, value);
 
     // Check for password changes on persistent services
     const changedLines = value.split("\n").filter((line) => {
@@ -261,6 +280,7 @@ export function EnvEditor(props: EnvEditorProps) {
         return false;
       }
       toast.success("Variables saved");
+      drafts.delete(draftKey);
       setModified(false);
       setNeedsRedeploy(true);
       setInitialContent(content);
