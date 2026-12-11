@@ -6,6 +6,7 @@ import {
   TRAEFIK_MANUAL_LABEL,
   applyDeployTransforms,
   domainRouteOptions,
+  domainTraefikServices,
   buildVardoOverlay,
   injectNetwork,
   injectTraefikLabels,
@@ -313,6 +314,49 @@ describe("injectTraefikLabels domain validation", () => {
   it("routes a plain hostname", () => {
     const result = injectTraefikLabels(compose, { ...opts, domain: "app.example.com" });
     expect(result.services.web.labels?.["traefik.http.routers.demo-abcdef.rule"]).toBe("Host(`app.example.com`)");
+  });
+});
+
+describe("domainTraefikServices", () => {
+  const compose: ComposeFile = {
+    services: {
+      api: { name: "api", image: "api" },
+      Web_UI: { name: "Web_UI", image: "web" },
+      manual: { name: "manual", image: "m", labels: { [TRAEFIK_MANUAL_LABEL]: "manual" } },
+    },
+  };
+
+  it("keeps the base name while serving domains target one service", () => {
+    expect(
+      domainTraefikServices(compose, "demo", [
+        { service: "api", redirect: false },
+        { service: "api", redirect: false },
+        { service: "Web_UI", redirect: true },
+        { service: "manual", redirect: false },
+      ]),
+    ).toEqual(["demo", "demo", "demo", "demo"]);
+  });
+
+  it("names each served service once domains target two, and points a redirect at a served one", () => {
+    expect(
+      domainTraefikServices(compose, "demo", [
+        { service: "api", redirect: false },
+        { service: "Web_UI", redirect: false },
+        { service: "manual", redirect: true },
+      ]),
+    ).toEqual(["demo-api", "demo-web-ui", "demo-api"]);
+  });
+
+  it("leaves another service's declaration alone when routing a redirect", () => {
+    const served = injectTraefikLabels(compose, {
+      projectName: "demo-aaaaaa", appName: "demo", traefikService: "demo-web-ui",
+      domain: "example.test", containerPort: 8160, serviceName: "Web_UI",
+    });
+    const result = injectTraefikLabels(served, {
+      projectName: "demo-bbbbbb", appName: "demo", traefikService: "demo-web-ui",
+      domain: "old.example.test", containerPort: 8160, serviceName: "api", redirectTo: "https://example.test",
+    });
+    expect(result.services.Web_UI.labels?.["traefik.http.services.demo-web-ui.loadbalancer.server.port"]).toBe("8160");
   });
 });
 

@@ -2415,9 +2415,8 @@ describe("applyDeployTransforms — single Traefik backend", () => {
     ).toBe("3000");
   });
 
-  it("keeps one backend when several domains resolve to different services", () => {
-    // Domains added on decomposed children each name their own service. The
-    // Traefik service is app-scoped, so two carriers would round-robin.
+  it("gives each service its own backend when domains resolve to different services", () => {
+    // Domains added on decomposed children each name their own service.
     const result = applyDeployTransforms(agentsCompose(), {
       ...baseTransformOpts,
       appName: "agents",
@@ -2428,18 +2427,15 @@ describe("applyDeployTransforms — single Traefik backend", () => {
       ],
     });
 
-    const declaring = Object.keys(result.services).filter((n) =>
-      Object.keys(result.services[n].labels ?? {}).some((k) =>
-        k.startsWith("traefik.http.services.agents.loadbalancer"),
-      ),
+    const services = (name: string) =>
+      Object.keys(traefikLabels(result.services[name]))
+        .filter((k) => k.startsWith("traefik.http.services."))
+        .map((k) => k.split(".")[3]);
+    expect(new Set(services("dashboard"))).toEqual(new Set(["agents-dashboard"]));
+    expect(new Set(services("worker"))).toEqual(new Set(["agents-worker"]));
+    expect(traefikLabels(result.services.dashboard)["traefik.http.routers.agents-dom-11.service"]).toBe(
+      "agents-dashboard",
     );
-    expect(declaring).toEqual(["worker"]);
-    // Dashboard keeps its own router but no longer declares a second backend.
-    expect(
-      Object.keys(traefikLabels(result.services.dashboard)).filter((k) =>
-        k.startsWith("traefik.http.services."),
-      ),
-    ).toEqual([]);
   });
 
   it("routes past a service the compose opted out of, and never rewrites its label", () => {

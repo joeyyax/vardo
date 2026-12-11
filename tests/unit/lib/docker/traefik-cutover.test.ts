@@ -58,6 +58,33 @@ describe("planCutover", () => {
     ]);
   });
 
+  it("pins each service's router to its own container", () => {
+    const result = plan({
+      api: svc("api", { labels: {
+        "traefik.enable": "true",
+        "traefik.http.routers.app-1a2b3c4d.rule": RULE,
+        "traefik.http.routers.app-1a2b3c4d.service": "app-api",
+        "traefik.http.services.app-api.loadbalancer.server.port": "8150",
+      } }),
+      web: svc("web", { labels: {
+        "traefik.enable": "true",
+        "traefik.http.routers.app-5e6f7a8b.rule": "Host(`app.example.com`) && PathPrefix(`/app/`)",
+        "traefik.http.routers.app-5e6f7a8b.service": "app-web",
+        "traefik.http.services.app-web.loadbalancer.server.port": "8160",
+      } }),
+    });
+    const config = parse(result!.yaml);
+
+    expect(config.http.routers["app-1a2b3c4d-cutover"].service).toBe("app-api-cutover");
+    expect(config.http.routers["app-5e6f7a8b-cutover"].service).toBe("app-web-cutover");
+    expect(config.http.services["app-api-cutover"].loadBalancer.servers).toEqual([
+      { url: "http://app-production-green-api-1:8150" },
+    ]);
+    expect(config.http.services["app-web-cutover"].loadBalancer.servers).toEqual([
+      { url: "http://app-production-green-web-1:8160" },
+    ]);
+  });
+
   it("names the pinned routers so the caller can confirm them in Traefik", () => {
     const result = plan({ web: svc("web", { labels: routedLabels() }) });
     expect(result!.routerNames).toEqual(["app-1a2b3c4d-cutover"]);

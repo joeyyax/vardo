@@ -32,6 +32,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { resolveCompose } from "@/lib/docker/deploy-steps/resolve-compose";
+import { slotTraefikNames } from "@/lib/docker/traefik-slot-names";
 
 // ---------------------------------------------------------------------------
 // Fixture helpers
@@ -551,5 +552,70 @@ describe("resolveCompose — project network", () => {
 
     expect(ctx.compose.services.web.networks).toEqual(["default", "vardo-network"]);
     expect(ctx.compose.services.postgres.networks).toBeUndefined();
+  });
+});
+
+describe("resolveCompose — domains on different services", () => {
+  const stack = (): ComposeFile => ({
+    services: {
+      api: { name: "api", image: "api:latest" },
+      web: { name: "web", image: "web:latest" },
+    },
+  });
+  const domain = (id: string, serviceName: string, port: number, pathPrefix: string | null = null) => ({
+    id,
+    domain: "example.test",
+    isPrimary: pathPrefix === null,
+    port,
+    sslEnabled: true,
+    certResolver: "le",
+    redirectTo: null,
+    redirectCode: null,
+    serviceName,
+    pathPrefix,
+  });
+
+  /** The services one container's routers use and the service ports it declares. */
+  function routing(labels: Record<string, string> | undefined) {
+    const entries = Object.entries(labels ?? {});
+    const routers = [
+      ...new Set(entries.filter(([k]) => /^traefik\.http\.routers\.[^.]+\.service$/.test(k)).map(([, v]) => v)),
+    ];
+    const ports: Record<string, string> = {};
+    for (const [k, v] of entries) {
+      const m = /^traefik\.http\.services\.([^.]+)\.loadbalancer\.server\.port$/.exec(k);
+      if (m) ports[m[1]] = v;
+    }
+    return { routers, ports };
+  }
+
+  it("gives each service its own Traefik service, slot suffix included", async () => {
+    const app = makeApp({
+      containerPort: null,
+      domains: [domain("dom-aaaaaaaa", "api", 8150), domain("dom-bbbbbbbb", "web", 8160, "/app")],
+    });
+    const ctx = makeCtx(stack(), app);
+    await resolveCompose(ctx);
+    const slotted = slotTraefikNames(ctx.compose, "blue");
+
+    const api = routing(slotted.services.api.labels);
+    const web = routing(slotted.services.web.labels);
+    expect(api.routers).toEqual(["agents-api-blue"]);
+    expect(web.routers).toEqual(["agents-web-blue"]);
+    expect(api.ports).toEqual({ "agents-api": "8150", "agents-api-blue": "8150" });
+    expect(web.ports).toEqual({ "agents-web": "8160", "agents-web-blue": "8160" });
+  });
+
+  it("keeps the app's name when every domain serves one service", async () => {
+    const app = makeApp({
+      containerPort: null,
+      domains: [domain("dom-aaaaaaaa", "api", 8150), domain("dom-bbbbbbbb", "api", 8150, "/app")],
+    });
+    const ctx = makeCtx(stack(), app);
+    await resolveCompose(ctx);
+
+    const api = routing(slotTraefikNames(ctx.compose, "blue").services.api.labels);
+    expect(api.routers).toEqual(["agents-blue"]);
+    expect(api.ports).toEqual({ agents: "8150", "agents-blue": "8150" });
   });
 });

@@ -57,6 +57,7 @@ export {
 export {
   injectTraefikLabels,
   domainRouteOptions,
+  domainTraefikServices,
   stripTraefikLabels,
   injectHeadersIntoOwnRouters,
   slotComposeFiles,

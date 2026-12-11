@@ -3,6 +3,7 @@
 import {
   injectTraefikLabels,
   domainRouteOptions,
+  domainTraefikServices,
   injectNetwork,
   resolveBackendProtocol,
   narrowBackendProtocol,
@@ -258,18 +259,26 @@ export async function resolveCompose(ctx: DeployContext): Promise<DeployContext>
     const narrowedProtocol = narrowBackendProtocol(app.backendProtocol);
     // Production names must stay byte-identical; live routers carry them.
     const envRoute = ctx.envIsolated ? `${app.name}-${ctx.envName}` : undefined;
-    for (const domain of app.domains) {
+    // A child app's domain routes to its compose service; otherwise pick the one serving the port.
+    const selections = app.domains.map((domain) =>
+      selectRoutedService(compose, {
+        containerPort: domain.port || containerPort,
+        override: domain.serviceName,
+        imagePorts,
+      }),
+    );
+    const traefikServices = domainTraefikServices(
+      compose,
+      envRoute ?? app.name,
+      app.domains.map((d, i) => ({ service: selections[i].service, redirect: !!d.redirectTo })),
+    );
+    for (const [i, domain] of app.domains.entries()) {
       const port = domain.port || containerPort;
       const resolvedProtocol = resolveBackendProtocol(
         narrowedProtocol,
         port,
       );
-      // A child app's domain routes to its compose service; otherwise pick the one serving the port.
-      const selection = selectRoutedService(compose, {
-        containerPort: port,
-        override: domain.serviceName,
-        imagePorts,
-      });
+      const selection = selections[i];
       const targetService = selection.service;
       if (selection.ambiguous) {
         log(
@@ -284,7 +293,7 @@ export async function resolveCompose(ctx: DeployContext): Promise<DeployContext>
         ...domainRouteOptions(domain, { trusted: ctx.orgTrusted }),
         projectName: envRoute ?? `${app.name}-${domain.id.slice(0, 8)}`,
         appName: app.name,
-        traefikService: envRoute,
+        traefikService: traefikServices[i],
         containerPort: port,
         serviceName: targetService,
         backendProtocol: resolvedProtocol,

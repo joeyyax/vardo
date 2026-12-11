@@ -57,11 +57,11 @@ function isSelfRoutedLabel(key: string): boolean {
  */
 function dropAppRouting(
   labels: Record<string, string> | undefined,
-  opts: { serviceLabel: string; routerPrefix: string },
+  opts: { serviceLabel?: string; routerPrefix: string },
 ): Record<string, string> | undefined {
   if (!labels) return labels;
   const owned = (k: string) =>
-    k.startsWith(`traefik.http.services.${opts.serviceLabel}.`) ||
+    (opts.serviceLabel !== undefined && k.startsWith(`traefik.http.services.${opts.serviceLabel}.`)) ||
     k.startsWith(`traefik.http.routers.${opts.routerPrefix}.`) ||
     k.startsWith(`traefik.http.routers.${opts.routerPrefix}-http.`) ||
     k.startsWith(`traefik.http.middlewares.${opts.routerPrefix}-`);
@@ -246,14 +246,37 @@ export function injectTraefikLabels(
       updatedServices[name] = svc;
       continue;
     }
+    // A redirect declares no service, so another container's declaration of it stays.
     const pruned = dropAppRouting(svc.labels, {
-      serviceLabel: svcName,
+      serviceLabel: isRedirect ? undefined : svcName,
       routerPrefix: projectName,
     });
     updatedServices[name] = pruned ? { ...svc, labels: pruned } : svc;
   }
 
   return { ...compose, services: updatedServices };
+}
+
+/**
+ * The Traefik service each domain's routers use, in order: `base`, or `base-<compose service>` once
+ * the serving domains target more than one compose service. A redirect takes a serving service's name.
+ */
+export function domainTraefikServices(
+  compose: ComposeFile,
+  base: string,
+  domains: { service?: string; redirect: boolean }[],
+): string[] {
+  const routable = (s: string | undefined): s is string => {
+    const svc = s ? compose.services[s] : undefined;
+    return !!svc && !isTraefikOptedOut(svc) && !isTraefikSelfRouted(svc);
+  };
+  const serving = [...new Set(domains.filter((d) => !d.redirect).map((d) => d.service).filter(routable))];
+  const nameOf = (s: string) =>
+    serving.length > 1 ? `${base}-${s.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}` : base;
+  return domains.map((d) => {
+    if (d.service && serving.includes(d.service)) return nameOf(d.service);
+    return serving.length > 0 ? nameOf(serving[0]) : base;
+  });
 }
 
 /** injectTraefikLabels options a domain row decides. Middlewares the organization may not use are dropped. */
@@ -946,17 +969,26 @@ export function applyDeployTransforms(
   if (!allServicesCustomNetwork && opts.domains.length > 0) {
     // Vardo owns routing once the app has a domain.
 
-    for (const domain of opts.domains) {
+    const targets = opts.domains.map((domain) =>
+      selectRoutedService(result, {
+        containerPort: domain.port || opts.containerPort || 3000,
+        override: domain.serviceName,
+      }).service,
+    );
+    const traefikServices = domainTraefikServices(
+      result,
+      opts.appName,
+      opts.domains.map((d, i) => ({ service: targets[i], redirect: !!d.redirectTo })),
+    );
+    for (const [i, domain] of opts.domains.entries()) {
       const port = domain.port || opts.containerPort || 3000;
       const resolvedProtocol = resolveBackendProtocol(opts.backendProtocol, port);
-      const targetService = selectRoutedService(result, {
-        containerPort: port,
-        override: domain.serviceName,
-      }).service;
+      const targetService = targets[i];
       result = injectTraefikLabels(result, {
         ...domainRouteOptions(domain, { trusted: opts.orgTrusted ?? false }),
         projectName: `${opts.appName}-${domain.id.slice(0, 6)}`,
         appName: opts.appName,
+        traefikService: traefikServices[i],
         containerPort: port,
         serviceName: targetService,
         backendProtocol: resolvedProtocol,
