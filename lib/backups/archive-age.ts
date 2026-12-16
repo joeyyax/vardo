@@ -8,7 +8,8 @@
 
 import { createReadStream, createWriteStream } from "fs";
 import { open } from "fs/promises";
-import { Duplex, Readable } from "stream";
+import { Duplex } from "stream";
+import { ReadableStream, TransformStream, type ReadableStreamDefaultReader, type WritableStream } from "stream/web";
 import { pipeline } from "stream/promises";
 import { Decrypter, Encrypter, identityToRecipient } from "age-encryption";
 import { deriveArchiveIdentity } from "./archive-identity";
@@ -37,31 +38,69 @@ export function deriveArchiveRecipient(masterKey: string): Promise<string> {
   return identityToRecipient(deriveArchiveIdentity(masterKey));
 }
 
-const toWeb = (source: AsyncIterable<Uint8Array>) =>
-  Readable.toWeb(Readable.from(source, { objectMode: false })) as ReadableStream<Uint8Array>;
-
-/** A stream that encrypts what is written to it to `recipient`. */
+/**
+ * A stream that encrypts what is written to it to `recipient`.
+ * Built on web streams end to end so destroying it cancels both sides. The earlier async-generator
+ * version never finished tearing down once data was in flight, so a backup that failed mid-stream hung
+ * forever and held its backup slot until a restart.
+ */
 export function createArchiveEncryptor(recipient: string): Duplex {
-  return Duplex.from(async function* (source: AsyncIterable<Uint8Array>) {
+  const plain = new TransformStream<Uint8Array, Uint8Array>();
+  const encrypted = (async () => {
     const encrypter = new Encrypter();
     encrypter.addRecipient(recipient);
-    yield* Readable.fromWeb((await encrypter.encrypt(toWeb(source))) as never);
-  });
+    // age takes and returns the DOM stream types; at runtime they are these same streams.
+    const out = await encrypter.encrypt(plain.readable as never);
+    return (out as unknown as ReadableStream<Uint8Array>).getReader();
+  })();
+  // Reported through the readable side; this only keeps it from going unhandled first.
+  encrypted.catch(() => {});
+  return webDuplex(plain.writable, encrypted);
 }
 
 /** A stream that decrypts an age archive. Fails if the identity doesn't match or any byte was altered. */
 export function createArchiveDecryptor(identity: string): Duplex {
-  return Duplex.from(async function* (source: AsyncIterable<Uint8Array>) {
+  const sealed = new TransformStream<Uint8Array, Uint8Array>();
+  const opened = (async () => {
     const decrypter = new Decrypter();
     decrypter.addIdentity(identity);
-    try {
-      yield* Readable.fromWeb((await decrypter.decrypt(toWeb(source))) as never);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes(NO_MATCH)) throw new ArchiveDecryptError("This key doesn't open the archive.", true);
-      throw new ArchiveDecryptError(`The archive is damaged and can't be decrypted: ${message}`);
-    }
+    const out = await decrypter.decrypt(sealed.readable as never);
+    return (out as unknown as ReadableStream<Uint8Array>).getReader();
+  })();
+  opened.catch(() => {});
+
+  return webDuplex(sealed.writable, opened, (err) => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof ArchiveDecryptError) return err;
+    if (message.includes(NO_MATCH)) return new ArchiveDecryptError("This key doesn't open the archive.", true);
+    return new ArchiveDecryptError(`The archive is damaged and can't be decrypted: ${message}`);
   });
+}
+
+/**
+ * A Node duplex over web streams: writes go to `writable`, reads come from `output` once it resolves.
+ * Destroying it cancels both sides, so a pipeline that fails mid-stream settles.
+ */
+function webDuplex(
+  writable: WritableStream<Uint8Array>,
+  output: Promise<ReadableStreamDefaultReader<Uint8Array>>,
+  mapError: (err: unknown) => unknown = (err) => err,
+): Duplex {
+  const readable = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await (await output).read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (err) {
+        throw mapError(err);
+      }
+    },
+    async cancel(reason) {
+      await (await output).cancel(reason);
+    },
+  });
+  return Duplex.fromWeb({ readable, writable });
 }
 
 /** Whether a file is an age archive or plaintext. Throws for the retired format, which nothing can read. */

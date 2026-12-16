@@ -30,6 +30,9 @@ async function buildFlags(
   const common: string[] = [
     "-o", "StrictHostKeyChecking=accept-new",
     "-o", "ConnectTimeout=30",
+    // Drop a connection that stops answering, or a streamed upload waits on it forever.
+    "-o", "ServerAliveInterval=15",
+    "-o", "ServerAliveCountMax=4",
   ];
 
   let keyFile: string | undefined;
