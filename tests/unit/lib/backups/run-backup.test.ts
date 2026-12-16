@@ -15,6 +15,8 @@ import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { randomBytes } from "crypto";
+import { EventEmitter } from "events";
+import { PassThrough, type Readable } from "stream";
 
 const BACKUPS_ROOT = mkdtempSync(join(tmpdir(), "vardo-runbackup-test-"));
 process.env.VARDO_BACKUPS_DIR = BACKUPS_ROOT;
@@ -100,6 +102,11 @@ vi.mock("@/lib/backups/run-lease", () => ({
 vi.mock("@/lib/logger", () => ({
   logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) },
 }));
+// Short enough to trip inside a test; real producers here finish within a tick.
+vi.mock("@/lib/backups/stall-watchdog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/backups/stall-watchdog")>()),
+  ARCHIVE_STALL_MS: 200,
+}));
 vi.mock("@/lib/backups/storage-factory", () => ({
   createBackupStorage: () => ({ uploadStream: uploadMock, slotWeight: slotWeightMock, delete: vi.fn(), download: vi.fn() }),
 }));
@@ -113,7 +120,7 @@ import {
 } from "@/lib/backups/archive";
 import { backupJobs } from "@/lib/db/schema";
 import { withBackupSlot } from "@/lib/backups/run-limit";
-import { VALID_ARCHIVE, fakeChild, recordingUpload, tarGz } from "./fake-archive";
+import { VALID_ARCHIVE, fakeChild, recordingUpload, tarGz, type FakeChild } from "./fake-archive";
 
 const execImpl = (...args: unknown[]) => {
   const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
@@ -598,6 +605,53 @@ describe("runBackup — progress events", () => {
     expect(results.map((r) => r.outcome)).toEqual(["success", "success"]);
     expect(committed).toHaveLength(2);
     expect(updated.filter((u) => u.set.status === "success")).toHaveLength(2);
+  });
+});
+
+// Nothing else bounds an archive stream. One that hangs held its backup slot until a
+// restart, and every later nightly run queued behind it and timed out with jobs unstarted.
+describe("runBackup — hung archives", () => {
+  /** A producer that never writes or exits until it's killed. */
+  function hungChild(): FakeChild {
+    const child = new EventEmitter() as FakeChild;
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => {
+      child.stdout.destroy();
+      child.stderr.end();
+      setImmediate(() => child.emit("close", null, "SIGTERM"));
+    };
+    return child;
+  }
+
+  it("fails a backup whose producer stops writing, and frees its slot", async () => {
+    backupJobsFindFirst.mockResolvedValue(job());
+    volumesPerApp([volume({ name: "a-data" })]);
+    spawnMock.mockImplementation((file: string, argv: string[]) =>
+      file === "docker" && argv[0] === "run" ? hungChild() : fakeChild({ stdout: DUMP_BYTES }),
+    );
+
+    const results = await withBackupSlot(1, () => runBackup("job-1"));
+
+    expect(results[0].outcome).toBe("failed");
+    expect(results[0].error).toMatch(/stopped as hung/);
+    expect(committed).toHaveLength(0);
+    // The slot came back: a second run gets it.
+    await expect(withBackupSlot(1, async () => "next")).resolves.toBe("next");
+  });
+
+  it("fails a backup whose upload stops reading", async () => {
+    backupJobsFindFirst.mockResolvedValue(job());
+    volumesPerApp([volume({ name: "a-data" })]);
+    uploadMock.mockImplementationOnce(
+      (_key: string, body: Readable) => new Promise((_, reject) => body.once("error", reject)),
+    );
+
+    const results = await runBackup("job-1");
+
+    expect(results[0].outcome).toBe("failed");
+    expect(results[0].error).toMatch(/stopped as hung/);
+    expect(committed).toHaveLength(0);
   });
 });
 

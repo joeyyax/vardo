@@ -27,6 +27,7 @@ import { createBackupStorage } from "./storage-factory";
 import { holdBackupLease } from "./run-lease";
 import { trackBackupWork } from "./in-flight";
 import { withSlotWeight } from "./run-limit";
+import { ARCHIVE_STALL_MS, createStallWatchdog } from "./stall-watchdog";
 import { assertSafeName } from "@/lib/docker/validate";
 import { skipsAsConfig } from "./bind-config";
 import {
@@ -365,8 +366,14 @@ async function streamArchive(opts: {
     body.destroy(err instanceof Error ? err : new Error(String(err)));
   };
 
+  // Nothing else bounds this stream: a producer or upload that hangs would hold its slot until a restart.
+  const watchdog = createStallWatchdog(ARCHIVE_STALL_MS, (err) => {
+    logFn(`Stopping: ${err.message}`);
+    fail(err);
+  });
+
   const [produced, uploaded] = await Promise.allSettled([
-    pipeline([producer.stdout, ...stages, body]).catch((err) => {
+    pipeline([producer.stdout, ...stages, watchdog, body]).catch((err) => {
       fail(err);
       throw err;
     }),
@@ -375,6 +382,7 @@ async function streamArchive(opts: {
       throw err;
     }),
   ]);
+  watchdog.stop();
   if (produced.status === "rejected" || uploaded.status === "rejected") throw firstError;
 
   const stats = inspector.stats!;
