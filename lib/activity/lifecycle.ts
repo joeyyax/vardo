@@ -9,6 +9,7 @@ import { logger } from "@/lib/logger";
 import {
   buildLifecycleEvents,
   LIFECYCLE_ACTIONS,
+  SKIPPED_ACTION,
   type LifecycleEvent,
   type LifecycleKind,
   type LifecycleScope,
@@ -24,6 +25,9 @@ const log = logger.child("lifecycle");
 export const LIFECYCLE_HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
 
 const ROW_LIMIT = 50;
+
+/** Newest skipped pushes on the tab. Activity has the rest. */
+const SKIPPED_LIMIT = 5;
 
 const ACTION_BY_KIND: Record<LifecycleKind, string> = {
   restarted: "app.restarted",
@@ -93,17 +97,19 @@ export async function loadLifecycleHistory(
 ): Promise<LifecycleEvent[]> {
   const since = new Date(now.getTime() - LIFECYCLE_HISTORY_MS);
 
-  const rows = await db.query.activities.findMany({
-    where: and(
-      eq(activities.appId, appId),
-      gte(activities.createdAt, since),
-      inArray(activities.action, [...LIFECYCLE_ACTIONS]),
-    ),
-    orderBy: [desc(activities.createdAt)],
-    columns: { id: true, action: true, createdAt: true, metadata: true },
-    with: { user: { columns: { name: true, email: true } } },
-    limit: ROW_LIMIT,
-  });
+  const read = (actions: readonly string[], limit: number) =>
+    db.query.activities.findMany({
+      where: and(
+        eq(activities.appId, appId),
+        gte(activities.createdAt, since),
+        inArray(activities.action, [...actions]),
+      ),
+      orderBy: [desc(activities.createdAt)],
+      columns: { id: true, action: true, createdAt: true, metadata: true },
+      with: { user: { columns: { name: true, email: true } } },
+      limit,
+    });
+  const [actions, skipped] = await Promise.all([read(LIFECYCLE_ACTIONS, ROW_LIMIT), read([SKIPPED_ACTION], SKIPPED_LIMIT)]);
 
-  return buildLifecycleEvents(rows);
+  return buildLifecycleEvents([...actions, ...skipped]);
 }

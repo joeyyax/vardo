@@ -54,6 +54,18 @@ describe("buildLifecycleEvents", () => {
     expect(events.map((e) => e.kind)).toEqual(["restarted", "started", "stopped"]);
   });
 
+  it("shows a skipped push with its commit and reason", () => {
+    const [event] = buildLifecycleEvents([
+      row({ action: "deployment.skipped", user: null, metadata: { sha: "1a2b3c4d5e6f", reason: "nothing in its deploy paths changed" } }),
+    ]);
+    expect(event).toMatchObject({
+      kind: "skipped",
+      label: "Skipped push 1a2b3c4",
+      detail: "nothing in its deploy paths changed",
+      notes: [],
+    });
+  });
+
   it("drops rows it has no kind for and rows with no usable date", () => {
     const events = buildLifecycleEvents([
       row({ action: "app.self_healed" }),

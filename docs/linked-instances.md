@@ -54,7 +54,7 @@ A GitHub App sends its webhooks to one URL. The instance at that URL relays each
 3. The event names the event type, repo, clone URLs, branch and ref, head SHA, delivery id and, for a pull request, its number, action, head repo and author. It also carries GitHub's raw body and `X-Hub-Signature-256` when the body is under 256 KB. It never carries code, commit messages, credentials or commands.
 4. It's sent with the peer's bearer token and an HMAC signature over the method, path, body hash, timestamp and a nonce, over the tunnel when it answers, else the peer's HTTPS public URL.
 5. The receiver checks the signature, the clock window, the nonce and **Accept relayed webhooks**. When it holds the same webhook secret and the relay carries GitHub's body, it re-verifies GitHub's signature and refuses a summary that disagrees.
-6. It matches its own apps exactly as a direct webhook would: auto deploy on, same repo, same configured branch. Pull requests create or tear down previews, and fork PRs are refused. Each deploy fetches from the git host with the receiver's own credentials.
+6. It matches its own apps exactly as a direct webhook would: auto deploy on, same repo, same configured branch and a change in the app's [deploy paths](github-integration.md#deploy-paths). Pull requests create or tear down previews, and fork PRs are refused. Each deploy fetches from the git host with the receiver's own credentials.
 
 Each instance handles a GitHub delivery id once, for an hour, whether it arrives from GitHub or a relay. GitHub's **Redeliver** reuses the id, so a redelivery inside that hour is skipped.
 
@@ -70,6 +70,7 @@ Every instance also polls. Every 5 minutes by default, it runs `git ls-remote` o
 - It checks up to 25 due apps a minute, three at a time.
 - It skips parked and stopped apps, apps with a deploy queued or running, and heads any deploy already carries.
 - It doesn't retry a head that failed; the next push retries.
+- It applies each app's [deploy paths](github-integration.md#deploy-paths) the way a push does.
 - It records the first head it sees for an app with no deploy history as a baseline instead of deploying it.
 - It backs off a git host that errors, doubling from the interval up to an hour.
 - It runs a full pass 90 seconds after the console starts and 30 seconds after the link to a peer comes back.

@@ -13,6 +13,7 @@ import { readableApp } from "@/lib/api/readable-app";
 import { MaskedComposeError, unmaskComposeEnv } from "@/lib/docker/compose-mask";
 import { GIT_URL_MASKED_MESSAGE, gitBranchUpdateSchema, gitUrlUpdateSchema } from "@/lib/api/git-fields";
 import { gitUrlUpdateColumns } from "@/lib/api/git-credentials";
+import { deployPathsSchema } from "@/lib/git-integration/deploy-paths";
 import { DEPLOY_STRATEGIES } from "@/lib/docker/deploy-strategy";
 
 // 10 updates per 5 minutes per user/org pair.
@@ -26,6 +27,9 @@ const updateSchema = z.object({
   containerPort: z.number().int().positive().nullable().optional(),
   autoTraefikLabels: z.boolean().optional(),
   autoDeploy: z.boolean().optional(),
+  deployPaths: deployPathsSchema
+    .describe("Repo paths a push has to change to auto-deploy the app, from the repo root: apps/web/**, packages or pnpm-lock.yaml. Empty deploys every push. Manual, API and MCP deploys and rollbacks ignore it.")
+    .optional(),
   gitBranch: gitBranchUpdateSchema.nullable().optional(),
   rootDirectory: z.string().nullable().optional(),
   source: z.enum(["git", "direct"]).optional(),
@@ -56,7 +60,7 @@ export function registerUpdateApp(
 ) {
   server.tool(
     "vardo_update_app",
-    "Update configuration for a specific app. Pass any subset of fields to update: displayName, description, projectId, containerPort, gitBranch, deployType, deployStrategy, resource limits, etc. Does not trigger a deploy — use vardo_deploy_app after updating if needed.",
+    "Update configuration for a specific app. Pass any subset of fields to update: displayName, description, projectId, containerPort, gitBranch, autoDeploy, deployPaths, deployType, deployStrategy, resource limits, etc. Does not trigger a deploy — use vardo_deploy_app after updating if needed.",
     {
       appId: z.string().describe("The app ID to update"),
       config: updateSchema.describe("Partial config object with fields to update"),

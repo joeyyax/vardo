@@ -9,6 +9,7 @@ import { setSystemSetting } from "@/lib/system-settings";
 import { IntervalLoop } from "@/lib/worker/interval-loop";
 import { enqueueDeploy } from "@/lib/deploy/queue";
 import { RedisCooldownStore, type KeyedCooldown } from "@/lib/net/cooldown";
+import { skipPush } from "./push-filter";
 import { lsRemoteHead } from "./remote-head";
 import {
   decidePoll,
@@ -44,17 +45,19 @@ export type PollableApp = {
   parked: boolean;
   status: string;
   gitPolledSha: string | null;
+  deployPaths: string[];
 };
 
 export type PollDeps = {
   lsRemoteHead: typeof lsRemoteHead;
   deployHistory: typeof deployHistory;
   recordPoll: typeof recordPoll;
+  skipPush: typeof skipPush;
   enqueueDeploy: typeof enqueueDeploy;
   backoff: KeyedCooldown;
 };
 
-const defaultDeps: PollDeps = { lsRemoteHead, deployHistory, recordPoll, enqueueDeploy, backoff };
+const defaultDeps: PollDeps = { lsRemoteHead, deployHistory, recordPoll, skipPush, enqueueDeploy, backoff };
 
 type PollResult = PollDecision | { action: "error"; reason: string };
 
@@ -88,6 +91,8 @@ export async function pollApp(app: PollableApp, intervalMs: number, deps: PollDe
 
   if (decision.action === "deploy") {
     await deps.recordPoll(app.id, { sha: remoteSha, error: null });
+    const skipped = await deps.skipPush(app, remoteSha, "poll");
+    if (skipped) return { action: "skip", reason: skipped };
     log.info(`${app.name}: ${remoteSha.slice(0, 7)} is new; deploying`);
     await deps
       .enqueueDeploy({ appId: app.id, trigger: "poll" })
@@ -157,6 +162,7 @@ export async function runPollPass({ catchUp = false }: { catchUp?: boolean } = {
         parked: true,
         status: true,
         gitPolledSha: true,
+        deployPaths: true,
       },
     });
 

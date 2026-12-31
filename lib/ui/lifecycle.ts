@@ -1,10 +1,13 @@
-// Operator restart, stop and start events for the Deployments timeline.
+// Operator restart, stop and start events and skipped pushes for the Deployments timeline.
 // Docker and self-heal restarts belong to Stability, not here.
 
 import { toDate, type DateInput } from "@/lib/ui/relative-time";
 
 /** Activity actions the Deployments timeline is built from. */
 export const LIFECYCLE_ACTIONS = ["app.restarted", "app.stopped", "app.started"] as const;
+
+/** A push the app's deploy paths kept from deploying. */
+export const SKIPPED_ACTION = "deployment.skipped";
 
 export type LifecycleKind = "restarted" | "stopped" | "started";
 
@@ -30,7 +33,7 @@ export type LifecycleRow = {
 
 export type LifecycleEvent = {
   id: string;
-  kind: LifecycleKind;
+  kind: LifecycleKind | "skipped";
   /** Epoch ms. */
   at: number;
   label: string;
@@ -142,6 +145,20 @@ export function lifecycleNotes(
   return notes;
 }
 
+/** "Skipped push 1a2b3c4" and why. */
+function skippedEvent(row: LifecycleRow, at: number): LifecycleEvent {
+  const sha = read(row.metadata, "sha")?.slice(0, 7);
+  return {
+    id: row.id,
+    kind: "skipped",
+    at,
+    label: sha ? `Skipped push ${sha}` : "Skipped a push",
+    detail: read(row.metadata, "reason") ?? null,
+    durationMs: null,
+    notes: [],
+  };
+}
+
 /** Rendered events for the timeline, newest first. Unknown actions are dropped. */
 export function buildLifecycleEvents(rows: LifecycleRow[]): LifecycleEvent[] {
   const events: LifecycleEvent[] = [];
@@ -149,6 +166,7 @@ export function buildLifecycleEvents(rows: LifecycleRow[]): LifecycleEvent[] {
   for (const row of rows) {
     const kind = KIND_BY_ACTION[row.action];
     const date = toDate(row.createdAt);
+    if (date && row.action === SKIPPED_ACTION) events.push(skippedEvent(row, date.getTime()));
     if (!kind || !date) continue;
 
     const scope = (read(row.metadata, "scope") ?? "app") as LifecycleScope;

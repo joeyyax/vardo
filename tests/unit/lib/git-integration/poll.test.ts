@@ -9,6 +9,7 @@ vi.mock("@/lib/redis", () => ({ redis: {} }));
 vi.mock("@/lib/system-settings", () => ({ getSystemSettingRaw: vi.fn(), setSystemSetting: vi.fn() }));
 vi.mock("@/lib/deploy/queue", () => ({ enqueueDeploy: vi.fn() }));
 vi.mock("@/lib/git-integration/remote-head", () => ({ lsRemoteHead: vi.fn() }));
+vi.mock("@/lib/git-integration/push-filter", () => ({ skipPush: vi.fn() }));
 
 const { decidePoll, hostCooldown, getPollIntervalMinutes } = await import("@/lib/git-integration/poll");
 const { pollApp } = await import("@/lib/git-integration/poll-scheduler");
@@ -85,6 +86,7 @@ describe("pollApp", () => {
     parked: false,
     status: "active",
     gitPolledSha: OLD,
+    deployPaths: [] as string[],
   };
 
   function deps(overrides: Record<string, unknown> = {}) {
@@ -92,6 +94,7 @@ describe("pollApp", () => {
       lsRemoteHead: vi.fn().mockResolvedValue(NEW),
       deployHistory: vi.fn().mockResolvedValue({ lastDeployedSha: OLD, shaHasDeployment: false, queuedOrRunning: false }),
       recordPoll: vi.fn().mockResolvedValue(undefined),
+      skipPush: vi.fn().mockResolvedValue(null),
       enqueueDeploy: vi.fn().mockResolvedValue({ id: "d", scopeKey: "app-1", superseded: [], cancelRequested: [] }),
       backoff: hostCooldown(undefined, undefined, () => 0),
       ...overrides,
@@ -109,6 +112,15 @@ describe("pollApp", () => {
     const d = deps({ enqueueDeploy: vi.fn().mockRejectedValue(new Error("db down")) });
     expect(await pollApp(app, 300_000, d)).toEqual({ action: "deploy" });
     expect(d.recordPoll).toHaveBeenCalledWith("app-1", { sha: NEW, error: null });
+  });
+
+  it("leaves a head outside the app's deploy paths alone and remembers it", async () => {
+    const d = deps({ skipPush: vi.fn().mockResolvedValue("nothing in its deploy paths changed") });
+    const filtered = { ...app, deployPaths: ["apps/web"] };
+    expect(await pollApp(filtered, 300_000, d)).toEqual({ action: "skip", reason: "nothing in its deploy paths changed" });
+    expect(d.skipPush).toHaveBeenCalledWith(filtered, NEW, "poll");
+    expect(d.recordPoll).toHaveBeenCalledWith("app-1", { sha: NEW, error: null });
+    expect(d.enqueueDeploy).not.toHaveBeenCalled();
   });
 
   it("treats a queued deployment row as in flight", async () => {

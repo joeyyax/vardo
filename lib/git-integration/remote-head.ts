@@ -1,5 +1,8 @@
-// Branch head lookup with `git ls-remote`, authenticated the way a deploy clones. Credentials go in env, never argv.
+// Branch head lookup and commit comparison, authenticated the way a deploy clones. Credentials go in env, never argv.
 
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
 import { execFileAsync } from "@/lib/utils/exec";
 import { assertSafeBranch, assertSafeGitUrl } from "@/lib/docker/validate";
 import { assertGitHostAllowed, GIT_NO_REDIRECT } from "@/lib/docker/git-host";
@@ -16,6 +19,8 @@ import {
 } from "@/lib/crypto/deploy-key";
 
 const LS_REMOTE_TIMEOUT_MS = 20_000;
+// GitHub gives a webhook 10 seconds to answer.
+const COMPARE_TIMEOUT_MS = 7_000;
 
 export type RemoteApp = {
   organizationId: string;
@@ -75,5 +80,30 @@ export async function lsRemoteHead(app: RemoteApp, branch: string): Promise<stri
     return sha;
   } finally {
     await auth.cleanup();
+  }
+}
+
+/** Every path that differs between two commits, both names of a rename included. Works across a force push. Throws when the remote doesn't have both. */
+export async function changedPaths(app: RemoteApp, from: string, to: string): Promise<string[]> {
+  const dir = await mkdtemp(join(tmpdir(), "vardo-compare-"));
+  let auth: GitAuth | undefined;
+  try {
+    const { url, env } = (auth = await gitAuthFor(app));
+    const git = async (...args: string[]) => {
+      const { stdout } = await execFileAsync("git", ["-C", dir, ...GIT_NO_REDIRECT, ...args], {
+        timeout: COMPARE_TIMEOUT_MS,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
+      });
+      return String(stdout);
+    };
+    await git("init", "--quiet", "--bare");
+    // Both commits' trees, no history and no file contents.
+    await git("fetch", "--quiet", "--no-tags", "--depth=1", "--filter=blob:none", "--", url, from, to);
+    const diff = await git("diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to);
+    return diff.split("\0").filter(Boolean);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    await auth?.cleanup();
   }
 }

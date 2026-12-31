@@ -64,9 +64,11 @@ export const apps = pgTable(
     autoTraefikLabels: boolean("auto_traefik_labels").default(false),
     containerPort: integer("container_port"),
     autoDeploy: boolean("auto_deploy").default(false),
+    // Repo paths a push has to change to deploy the app. Empty deploys every push.
+    deployPaths: jsonb("deploy_paths").$type<string[]>().notNull().default([]),
     // Last time the poller checked the branch head.
     gitPolledAt: timestamp("git_polled_at"),
-    // Last head the poller acted on: deployed or recorded as the baseline.
+    // Last head the poller acted on: deployed, skipped or recorded as the baseline.
     gitPolledSha: text("git_polled_sha"),
     // Why the last check failed. Null after a good one.
     gitPollError: text("git_poll_error"),

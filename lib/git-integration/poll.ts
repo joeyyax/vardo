@@ -28,7 +28,7 @@ export type PollInput = {
   inFlight: boolean;
   remoteSha: string;
   lastDeployedSha: string | null;
-  /** Last head the poller deployed or recorded as the baseline. */
+  /** Last head the poller deployed, a push skipped or the baseline. */
   polledSha: string | null;
   /** Any deploy of this app, in any state, already carries remoteSha. */
   shaHasDeployment: boolean;

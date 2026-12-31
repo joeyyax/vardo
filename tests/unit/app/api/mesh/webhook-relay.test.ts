@@ -14,13 +14,14 @@ const state = vi.hoisted(() => ({
   redisKeys: new Set<string>(),
   peer: null as null | Record<string, unknown>,
   links: new Map<number, string[]>(),
-  apps: [] as { id: string; name: string; displayName: string; organizationId: string; gitUrl: string; gitBranch: string; autoDeploy: boolean; isSystemManaged: boolean }[],
+  apps: [] as { id: string; name: string; displayName: string; organizationId: string; gitUrl: string; gitBranch: string; autoDeploy: boolean; deployPaths: string[]; isSystemManaged: boolean }[],
   peerUpdates: [] as Record<string, unknown>[],
   afterCallbacks: [] as (() => Promise<void>)[],
   githubSecret: "whsec" as string | null,
 }));
 
-const { enqueueDeploy, fanOutRelay, recordActivity, createPreview } = vi.hoisted(() => ({
+const { enqueueDeploy, fanOutRelay, recordActivity, createPreview, changedPaths } = vi.hoisted(() => ({
+  changedPaths: vi.fn(),
   enqueueDeploy: vi.fn(),
   fanOutRelay: vi.fn(),
   recordActivity: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("@/lib/system-settings", () => ({
   getInstanceDisplayName: async () => "edge-1",
 }));
 vi.mock("@/lib/deploy/queue", () => ({ enqueueDeploy }));
+vi.mock("@/lib/git-integration/remote-head", () => ({ changedPaths }));
 vi.mock("@/lib/docker/preview", () => ({ createPreview, destroyPreview: vi.fn() }));
 vi.mock("@/lib/docker/self-preview", () => ({
   getSystemManagedApp: vi.fn(),
@@ -80,6 +82,11 @@ vi.mock("@/lib/db", () => ({
             (a) => params.includes(a.gitUrl) && a.autoDeploy && params.includes(a.organizationId),
           );
         },
+      },
+      deployments: {
+        // The last successful deploy; nothing is in flight.
+        findFirst: async ({ where }: { where: SQL }) =>
+          dialect.sqlToQuery(where).params.includes("success") ? { gitSha: "9".repeat(40) } : undefined,
       },
       organizations: { findMany: async () => [{ id: "org-a" }, { id: "org-b" }] },
     },
@@ -146,6 +153,7 @@ const app = (id: string, organizationId: string, gitBranch = "main") => ({
   gitUrl: "https://github.com/acme/site.git",
   gitBranch,
   autoDeploy: true,
+  deployPaths: [] as string[],
   isSystemManaged: false,
 });
 
@@ -172,6 +180,7 @@ beforeEach(() => {
   recordActivity.mockReset();
   recordActivity.mockResolvedValue(undefined);
   createPreview.mockReset();
+  changedPaths.mockReset();
 });
 
 describe("relay signing", () => {
@@ -248,6 +257,31 @@ describe("matching parity", () => {
 
     expect(direct).toEqual([{ appId: "site-a", trigger: "webhook" }]);
     expect(relayed).toEqual([{ appId: "site-a", trigger: "relay" }]);
+  });
+
+  it("skips an app whose deploy paths didn't change, like a direct webhook", async () => {
+    state.apps[0].deployPaths = ["apps/web/**"];
+    changedPaths.mockResolvedValue(["docs/guide.md"]);
+
+    const direct = await (await postGithub(pushBody(), "direct-2")).json();
+    state.redisKeys.clear();
+    const relayed = await (await postRelay(relayOf(pushBody(), "relay-2"))).json();
+
+    expect(relayed).toEqual(direct);
+    expect(relayed.skippedApps).toEqual([{ app: "site-a", reason: "nothing in its deploy paths changed" }]);
+    expect(enqueueDeploy).not.toHaveBeenCalled();
+    expect(recordActivity.mock.calls.map(([a]) => [a.action, a.metadata.trigger])).toEqual([
+      ["deployment.skipped", "webhook"],
+      ["deployment.skipped", "relay"],
+    ]);
+    expect(state.peerUpdates.at(-1)?.lastRelayReceivedStatus).toBe("nothing in its deploy paths changed");
+  });
+
+  it("deploys an app whose deploy paths changed", async () => {
+    state.apps[0].deployPaths = ["apps/web/**"];
+    changedPaths.mockResolvedValue(["docs/guide.md", "apps/web/page.tsx"]);
+    await postRelay(relayOf(pushBody()));
+    expect(enqueueDeploy).toHaveBeenCalledWith(expect.objectContaining({ appId: "site-a", trigger: "relay" }));
   });
 
   it("reaches every org when the peer isn't bound to one", async () => {
