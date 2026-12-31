@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { gitBranchSchema, gitUrlSchema } from "@/lib/api/git-fields";
+import { deployPathsSchema } from "@/lib/git-integration/deploy-paths";
 
 /** A path inside the repo: no leading slash, no `..` segment. */
 export const repoFilePathSchema = z
@@ -38,6 +39,7 @@ export const createAppSchema = z
     containerPort: z.number().int().positive().optional(),
     autoTraefikLabels: z.boolean().default(false),
     autoDeploy: z.boolean().default(false),
+    deployPaths: deployPathsSchema.default([]),
     generateDomain: z.boolean().default(true),
     persistentVolumes: z.array(z.object({
       name: z.string(),

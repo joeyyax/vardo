@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Play,
   Square,
+  SkipForward,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,6 @@ import {
   interleaveHistory,
   partitionLifecycle,
   type LifecycleEvent,
-  type LifecycleKind,
 } from "@/lib/ui/lifecycle";
 import { typicalElapsedMs } from "@/lib/ui/deploy-timing";
 import { NO_WAIT, queuedRowLabel, rowHold, seedWait } from "@/lib/ui/deploy-wait";
@@ -97,17 +97,18 @@ export interface AppDeployPanelProps {
   onDeploy: () => void;
   /** The toolbar button's label. */
   deployActionLabel: string;
-  /** Restarts, stops and starts an operator ran, newest first. */
+  /** Skipped pushes and an operator's restarts, stops and starts, newest first. */
   lifecycleEvents?: LifecycleEvent[];
   /** The tab's URL, or one deploy's when given an id. */
   deployPath: (deploymentId: string | null) => string;
   density?: UiDensity;
 }
 
-const LIFECYCLE_ICONS: Record<LifecycleKind, LucideIcon> = {
+const LIFECYCLE_ICONS: Record<LifecycleEvent["kind"], LucideIcon> = {
   restarted: RotateCcw,
   stopped: Square,
   started: Play,
+  skipped: SkipForward,
 };
 
 /** A non-deploy action on the app's timeline, set between the deploy rows. */

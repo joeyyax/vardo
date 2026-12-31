@@ -164,12 +164,19 @@ describe("APP_SETTINGS_FIELD_PAGE", () => {
       "buildOverrides",
       "buildProvider",
       "composeFilePath",
+      "deployPaths",
       "deployStrategy",
       "deployType",
       "gitSource",
       "githubFeedback",
       "image",
     ]);
+  });
+
+  it("offers deploy paths beside auto deploy on a git app only", () => {
+    expect(appSettingsFields(context({ source: "git" })).deployPaths).toBe(true);
+    expect(appSettingsFields(context({ source: "direct" })).deployPaths).toBe(false);
+    expect(appSettingsFields(childService).deployPaths).toBe(false);
   });
 
   it("offers build overrides wherever Railpack or Nixpacks can run, and the builder only on auto", () => {

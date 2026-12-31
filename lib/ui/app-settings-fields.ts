@@ -42,6 +42,8 @@ export type AppSettingsFields = {
   kind: boolean;
   healthCheckTimeout: boolean;
   autoDeploy: boolean;
+  /** Paths a push has to change to deploy. */
+  deployPaths: boolean;
   /** Post deploy status to GitHub. */
   githubFeedback: boolean;
   autoRollback: boolean;
@@ -86,6 +88,7 @@ export function appSettingsFields(ctx: AppSettingsFieldContext): AppSettingsFiel
     kind: !isComposeParent,
     healthCheckTimeout: true,
     autoDeploy: ownsBuild,
+    deployPaths: ownsBuild && ctx.source === "git",
     githubFeedback: ownsBuild && ctx.source === "git",
     autoRollback: ownsBuild,
     deployStrategy: ownsBuild,
@@ -120,6 +123,7 @@ export const APP_SETTINGS_FIELD_PAGE: Record<AppSettingsFieldName, AppSettingsPa
   buildProvider: "build",
   buildCache: "build",
   autoDeploy: "build",
+  deployPaths: "build",
   githubFeedback: "build",
   autoRollback: "build",
   deployStrategy: "build",

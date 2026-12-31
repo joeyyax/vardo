@@ -17,7 +17,7 @@ const snippet = (value: string | null) => (value ? redactSecrets(value).slice(0,
 export function registerListDeployments(server: McpServer, context: McpAuthContext) {
   server.tool(
     "vardo_list_deployments",
-    "List deployments across the apps the token can reach: running and queued first, then recent ones, with app, status, trigger, commit, duration and times. Filter by status or appId. Use vardo_get_deploy_logs for a log.",
+    "List deployments across the apps the token can reach: running and queued first, then recent ones, with app, status, trigger, commit, duration and times. Filter by status or appId. Use vardo_get_deploy_logs for a log. A push skipped by an app's deploy paths has no deployment; vardo_list_activity shows it.",
     {
       status: z.enum(STATUSES).optional().describe("Only deployments in this status"),
       appId: z.string().optional().describe("Only this app's deployments"),

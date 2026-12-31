@@ -13,7 +13,7 @@ export function registerGetAppConfig(
 ) {
   server.tool(
     "vardo_get_app_config",
-    "Get the full configuration for a specific app. Returns all settings including deploy type, git config, resource limits, domains, env var keys (not values), and recent deployments.",
+    "Get the full configuration for a specific app. Returns all settings including deploy type, git config, auto-deploy and its deploy paths, resource limits, domains, env var keys (not values), and recent deployments.",
     {
       appId: z.string().describe("The app ID to get config for"),
     },

@@ -16,6 +16,7 @@ const PHRASES: Record<string, Phrase> = {
   "deployment.succeeded": { text: "deployed" },
   "deployment.failed": { text: "failed to deploy" },
   "deployment.cancelled": { text: "cancelled the deploy of" },
+  "deployment.skipped": { text: "skipped a push to" },
   "deployment.rolled_back": { text: "rolled back" },
   "deployment.post_deploy_incomplete": { text: "left post-deploy work unfinished on" },
   "deployment.instant_rollback": { text: "instantly rolled back" },

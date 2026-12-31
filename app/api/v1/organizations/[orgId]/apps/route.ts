@@ -151,6 +151,7 @@ async function handlePost(request: NextRequest, { params }: RouteParams) {
         containerPort: data.containerPort,
         autoTraefikLabels: data.autoTraefikLabels,
         autoDeploy: data.autoDeploy,
+        deployPaths: data.deployPaths,
         projectId: data.projectId,
         persistentVolumes: data.persistentVolumes,
         exposedPorts: data.exposedPorts ? await (async () => {

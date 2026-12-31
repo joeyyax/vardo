@@ -6,6 +6,7 @@ import { Loader2, Lock } from "lucide-react";
 import { toast } from "@/lib/messenger";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Term } from "@/components/term";
 import { Switch } from "@/components/ui/switch";
@@ -80,6 +81,7 @@ export function AppSettingsPanel({
   const [editImageName, setEditImageName] = useState(app.imageName || "");
   const [restartPolicy, setRestartPolicy] = useState(app.restartPolicy || "unless-stopped");
   const [autoDeploy, setAutoDeploy] = useState(app.autoDeploy ?? false);
+  const [deployPaths, setDeployPaths] = useState(app.deployPaths.join("\n"));
   const [githubFeedback, setGithubFeedback] = useState<"inherit" | "on" | "off">(
     app.githubFeedback == null ? "inherit" : app.githubFeedback ? "on" : "off",
   );
@@ -203,6 +205,7 @@ export function AppSettingsPanel({
         body.keepRunningOnBattery = keepRunningOnBattery;
       }
       if (fields.autoDeploy) body.autoDeploy = autoDeploy;
+      if (fields.deployPaths) body.deployPaths = deployPaths.split("\n").map((p) => p.trim()).filter(Boolean);
       if (fields.githubFeedback) {
         const next = githubFeedback === "inherit" ? null : githubFeedback === "on";
         if (next !== (app.githubFeedback ?? null) || app.githubFeedbackError) body.githubFeedback = next;
@@ -733,6 +736,22 @@ export function AppSettingsPanel({
             </div>
           )}
           {fields.autoDeploy && <AutoDeployTriggers orgId={orgId} appId={app.id} />}
+          {fields.deployPaths && autoDeploy && (
+            <div className="grid gap-2 pl-10 sm:w-1/2">
+              <Label htmlFor="edit-deploy-paths">Deploy paths</Label>
+              <Textarea
+                id="edit-deploy-paths"
+                className="font-mono text-xs"
+                rows={4}
+                placeholder={"apps/web/**\npnpm-lock.yaml"}
+                value={deployPaths}
+                onChange={(e) => setDeployPaths(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                One per line, from the repo root. A push that changes none of them is skipped. Leave empty to deploy every push.
+              </p>
+            </div>
+          )}
           {fields.githubFeedback && (
             <div className="grid gap-2 sm:w-1/2">
               <Label htmlFor="edit-github-feedback">Post deploy status to GitHub</Label>

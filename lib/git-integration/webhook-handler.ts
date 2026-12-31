@@ -11,6 +11,7 @@ import { isFeatureEnabled, isFeatureEnabledAsync } from "@/lib/config/features";
 import { previewRefusalReason } from "@/lib/git-integration/pull-request";
 import { logger } from "@/lib/logger";
 import { previewLive, previewRemoved } from "./github-feedback";
+import { PATHS_UNCHANGED, skipPush } from "./push-filter";
 import type { PullRequestEvent, PushEvent } from "./webhook-event";
 
 const log = logger.child("webhook");
@@ -21,6 +22,7 @@ export type EventScope = {
   trigger: "webhook" | "relay";
   /** Orgs whose apps the event may deploy, or why it deploys nothing. */
   resolveOrgs: () => Promise<{ orgIds: string[] } | { skipped: string }>;
+  /** The apps the event deploys or previews. */
   onMatched?: (apps: MatchedApp[]) => void | Promise<void>;
 };
 
@@ -75,17 +77,25 @@ export async function handlePushEvent(event: PushEvent, scope: EventScope): Prom
     return NextResponse.json({ ok: true, skipped: "no matching apps" });
   }
 
-  await scope.onMatched?.(matching.map((a) => ({ id: a.id, name: a.name, organizationId: a.organizationId })));
+  const sha = pushedSha(headSha);
+  const reasons = await Promise.all(matching.map((app) => skipPush(app, sha, scope.trigger)));
+  const deploying = matching.filter((_, i) => !reasons[i]);
+  const skippedApps = matching.flatMap((app, i) => (reasons[i] ? [{ app: app.name, reason: reasons[i] }] : []));
+  if (deploying.length === 0) {
+    return NextResponse.json({ ok: true, skipped: PATHS_UNCHANGED, skippedApps });
+  }
+
+  await scope.onMatched?.(deploying.map((a) => ({ id: a.id, name: a.name, organizationId: a.organizationId })));
 
   const results = [];
-  for (const app of matching) {
+  for (const app of deploying) {
     log.info(`Auto-deploying ${app.displayName} (${app.name})`);
     try {
       const { id } = await enqueueDeploy({
         appId: app.id,
         trigger: scope.trigger,
         // The pushed commit, not whatever the branch points at when the deploy clones.
-        gitSha: pushedSha(headSha),
+        gitSha: sha,
         pinIntent: "push",
       });
       results.push({ app: app.name, deploymentId: id });
@@ -93,7 +103,10 @@ export async function handlePushEvent(event: PushEvent, scope: EventScope): Prom
       results.push({ app: app.name, error: err instanceof Error ? err.message : "Couldn't queue the deploy" });
     }
   }
-  return NextResponse.json({ ok: true, accepted: matching.map((a) => a.name), deployments: results }, { status: 202 });
+  return NextResponse.json(
+    { ok: true, accepted: deploying.map((a) => a.name), deployments: results, ...(skippedApps.length > 0 ? { skippedApps } : {}) },
+    { status: 202 },
+  );
 }
 
 /** Creates, refreshes or tears down preview environments for a pull request. */

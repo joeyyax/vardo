@@ -2,6 +2,26 @@
 
 Vardo deploys from repos its GitHub App is installed on and reports each deploy back to GitHub through that App.
 
+## Deploy paths
+
+An app with auto deploy on deploys every push to its branch. In a monorepo, list the paths it deploys for under **Build → Deploy paths**, one per line, and a push that changes none of them is skipped. An empty list deploys every push. The API and MCP field is `deployPaths`.
+
+| Pattern | Matches |
+| --- | --- |
+| `apps/web/**` | Everything under `apps/web` |
+| `packages` | The file or folder `packages` and everything under it |
+| `*.json` | JSON files at the repo root |
+| `**/package.json` | Every `package.json` |
+
+Patterns start at the repo root, whatever the app's root directory is. `*` and `?` stay inside one folder, `**` spans folders and every other character is literal. List every path the build reads: shared packages, the lockfile, the Dockerfile and the compose file.
+
+- Vardo compares the pushed commit with the last one the app deployed successfully, so changes in a skipped or failed push still count on the next one.
+- It deploys when it can't tell: no successful deploy yet, no recorded commit, a deploy already queued or running, or a commit the git host no longer has. A force push compares like any other.
+- Manual, API and MCP deploys and rollbacks ignore the list. So do pull request previews.
+- A relayed push and a poll apply the list too.
+
+The app's **Deployments** tab shows the last five skipped pushes and why. The activity log has the rest.
+
 ## Deploy status on GitHub
 
 For an app built from a GitHub App repo, Vardo posts:

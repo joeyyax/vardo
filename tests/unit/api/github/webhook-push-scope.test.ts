@@ -8,10 +8,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const SECRET = "whsec";
 
-const { enqueueDeploy, links, appRows } = vi.hoisted(() => ({
+const { enqueueDeploy, links, appRows, skipPush } = vi.hoisted(() => ({
+  skipPush: vi.fn(),
   enqueueDeploy: vi.fn(),
   links: new Map<number, string[]>(),
-  appRows: [] as { id: string; name: string; displayName: string; organizationId: string; gitUrl: string; gitBranch: string; autoDeploy: boolean; isSystemManaged: boolean }[],
+  appRows: [] as { id: string; name: string; displayName: string; organizationId: string; gitUrl: string; gitBranch: string; autoDeploy: boolean; deployPaths: string[]; isSystemManaged: boolean }[],
 }));
 
 const dialect = new PgDialect();
@@ -20,6 +21,7 @@ vi.mock("@/lib/api/rate-limit", () => ({ rateLimit: async () => null }));
 vi.mock("@/lib/api/require-plugin", () => ({ requirePlugin: async () => null }));
 vi.mock("@/lib/system-settings", () => ({ getGitHubAppConfig: async () => ({ webhookSecret: SECRET }) }));
 vi.mock("@/lib/deploy/queue", () => ({ enqueueDeploy }));
+vi.mock("@/lib/git-integration/push-filter", () => ({ PATHS_UNCHANGED: "nothing in its deploy paths changed", skipPush }));
 vi.mock("@/lib/docker/preview", () => ({ createPreview: vi.fn(), destroyPreview: vi.fn() }));
 vi.mock("@/lib/docker/self-preview", () => ({
   getSystemManagedApp: vi.fn(),
@@ -76,10 +78,13 @@ const app = (id: string, organizationId: string) => ({
   gitUrl: "https://github.com/acme/site.git",
   gitBranch: "main",
   autoDeploy: true,
+  deployPaths: [] as string[],
   isSystemManaged: false,
 });
 
 beforeEach(() => {
+  skipPush.mockReset();
+  skipPush.mockResolvedValue(null);
   enqueueDeploy.mockReset();
   enqueueDeploy.mockResolvedValue({ id: "d1", scopeKey: "vardo-site", superseded: [], cancelRequested: [] });
   links.clear();
@@ -107,6 +112,17 @@ describe("push webhook scope", () => {
     await push(2, sha);
 
     expect(enqueueDeploy).toHaveBeenCalledWith(expect.objectContaining({ appId: "vardo-site", gitSha: sha, pinIntent: "push" }));
+  });
+
+  it("deploys the apps a push touches and reports the ones it skips", async () => {
+    links.set(2, ["org-vardo", "org-ops"]);
+    skipPush.mockImplementation(async (a: { name: string }) => (a.name === "ops-site" ? "nothing in its deploy paths changed" : null));
+
+    const body = await (await push(2)).json();
+
+    expect(body.accepted).toEqual(["vardo-site"]);
+    expect(body.skippedApps).toEqual([{ app: "ops-site", reason: "nothing in its deploy paths changed" }]);
+    expect(enqueueDeploy).toHaveBeenCalledTimes(1);
   });
 
   it("deploys nothing when the push deleted the branch", async () => {

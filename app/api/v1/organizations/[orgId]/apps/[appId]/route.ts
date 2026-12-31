@@ -23,6 +23,7 @@ import { applyAppHeaders } from "@/lib/docker/headers-sync";
 import { withRateLimit } from "@/lib/api/with-rate-limit";
 import { GIT_URL_MASKED_MESSAGE, gitBranchUpdateSchema, gitUrlUpdateSchema } from "@/lib/api/git-fields";
 import { gitUrlUpdateColumns } from "@/lib/api/git-credentials";
+import { deployPathsSchema } from "@/lib/git-integration/deploy-paths";
 import { BUILD_CACHE_MODES } from "@/lib/docker/build-key";
 import { DEPLOY_STRATEGIES } from "@/lib/docker/deploy-strategy";
 
@@ -44,6 +45,8 @@ const updateAppSchema = z.object({
   containerPort: z.number().int().positive().nullable().optional(),
   autoTraefikLabels: z.boolean().optional(),
   autoDeploy: z.boolean().optional(),
+  // Empty deploys every push.
+  deployPaths: deployPathsSchema.optional(),
   gitBranch: gitBranchUpdateSchema.nullable().optional(),
   rootDirectory: z.string().nullable().optional(),
   source: z.enum(["git", "direct"]).optional(),

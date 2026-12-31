@@ -32,6 +32,7 @@ const IGNORED_ACTIONS = new Set([
   "deployment.succeeded",
   "deployment.failed",
   "deployment.cancelled",
+  "deployment.skipped",
   "deployment.rolled_back",
   "deployment.instant_rollback",
   "volume.sync",
